@@ -1,13 +1,20 @@
 """Write the JSON cleanup program (Node.js 22 source) to $MAKEFUN_OUTPUT_DIR/entry.txt."""
 import os
 
-PROGRAM = r'''// JSON cleanup (Node.js 22, stdlib only): keep the first record per
-// id, sort by ascending numeric id, keep every field.
-// [{"id":2,"a":1},{"id":-1},{"id":2,"a":9}] -> [{"id":-1},{"id":2,"a":1}]
+PROGRAM = r'''// First record per id, sorted by numeric id, fields exact; [] -> [].
+// JSON.parse rounds 12345678901234567890 and turns 1.50 into 1.5,
+// so such numbers keep source text; ids stay numbers to sort.
+const exact = (key, value, { source }) =>
+  typeof value === "number" && key !== "id" && String(value) !== source
+    ? JSON.rawJSON(source)
+    : value;
 
-function cleanRecords(records) {
-  // One O(n) pass: the first record per id is kept whole; later
-  // duplicates are dropped, whatever data they carry.
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("end", () => {
+  const records = JSON.parse(Buffer.concat(chunks).toString(), exact);
+  // One O(n) pass: keep each id's first record whole, drop later
+  // duplicates whatever they carry.
   const seenIds = new Set();
   const kept = [];
   for (const record of records) {
@@ -16,16 +23,9 @@ function cleanRecords(records) {
       kept.push(record);
     }
   }
-  // Numeric compare, never string order: -7 < 2 < 10.
-  return kept.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-
-// Event-based stdin needs no import: runs as CommonJS or ES module.
-const chunks = [];
-process.stdin.on("data", (chunk) => chunks.push(chunk));
-process.stdin.on("end", () => {
-  const records = JSON.parse(Buffer.concat(chunks).toString());
-  process.stdout.write(JSON.stringify(cleanRecords(records))); // [] -> []
+  // Numeric order (-7, 2, 10), not string order (-7, 10, 2).
+  kept.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  process.stdout.write(JSON.stringify(kept));
 });
 '''
 
